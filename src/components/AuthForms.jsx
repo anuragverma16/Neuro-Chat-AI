@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CircleAlert, Eye, EyeOff, Globe, Lock, Mail, MailCheck, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { prepareGoogleSignIn } from '../services/authService';
 import { EMAIL_RE } from '../utils/helpers';
 import { Spinner } from './ui/Controls';
 
@@ -81,13 +82,29 @@ function FormError({ message }) {
 export function GoogleButton({ onSuccess }) {
   const { loginWithGoogle } = useAuth();
   const [loading, setLoading] = useState(false);
+  const [googleReady, setGoogleReady] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    prepareGoogleSignIn()
+      .then(() => {
+        if (active) setGoogleReady(true);
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'Google sign-in could not be initialized.');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div className="space-y-2">
       <FormError message={error} />
       <button
         type="button"
-        disabled={loading}
+        disabled={loading || !googleReady}
         onClick={async () => {
           setLoading(true);
           setError('');
@@ -102,8 +119,8 @@ export function GoogleButton({ onSuccess }) {
         }}
         className="flex h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-line bg-surface text-sm font-medium text-fg transition-colors hover:bg-surface-2 disabled:opacity-70"
       >
-        {loading ? <Spinner className="text-muted" /> : <Globe size={17} className="text-muted" />}
-        {loading ? 'Connecting to Google…' : 'Continue with Google'}
+        {loading || !googleReady ? <Spinner className="text-muted" /> : <Globe size={17} className="text-muted" />}
+        {loading ? 'Connecting to Google…' : googleReady ? 'Continue with Google' : 'Loading Google…'}
       </button>
     </div>
   );

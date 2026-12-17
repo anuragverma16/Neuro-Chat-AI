@@ -4,6 +4,7 @@ import { storage } from '../utils/storage';
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const ACCOUNTS_KEY = 'auth_accounts';
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
+let googleIdentityServicesPromise;
 
 const nameFromEmail = (email) =>
   email
@@ -55,12 +56,19 @@ export async function signup({ name, email, password }) {
   return makeUser(account.name, account.email);
 }
 
-export async function loginWithGoogle() {
+export function prepareGoogleSignIn() {
+  if (!GOOGLE_CLIENT_ID) {
+    throw new Error('Google sign-in is not configured. Add VITE_GOOGLE_CLIENT_ID to .env.local.');
+  }
+  return loadGoogleIdentityServices();
+}
+
+export function loginWithGoogle() {
   if (!GOOGLE_CLIENT_ID) {
     throw new Error('Google sign-in is not configured. Add VITE_GOOGLE_CLIENT_ID to .env.local.');
   }
   if (!window.google?.accounts?.oauth2) {
-    await loadGoogleIdentityServices();
+    throw new Error('Google sign-in is still loading. Please try again.');
   }
   return new Promise((resolve, reject) => {
     const client = window.google.accounts.oauth2.initTokenClient({
@@ -68,14 +76,16 @@ export async function loginWithGoogle() {
       scope: 'openid email profile',
       callback: async (response) => {
         if (response.error) {
-          reject(new Error(response.error_description || 'Google sign-in was cancelled or failed.'));
+          reject(new Error(response.error_description || `Google sign-in failed (${response.error}).`));
           return;
         }
         try {
           const profileResponse = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
             headers: { Authorization: `Bearer ${response.access_token}` },
           });
-          if (!profileResponse.ok) throw new Error('Could not read your Google account details.');
+          if (!profileResponse.ok) {
+            throw new Error(`Could not read your Google account details (HTTP ${profileResponse.status}).`);
+          }
           const profile = await profileResponse.json();
           if (!profile.email) throw new Error('Google did not provide an email address.');
           resolve(makeUser(profile.name || nameFromEmail(profile.email), profile.email, 'google'));
@@ -83,29 +93,42 @@ export async function loginWithGoogle() {
           reject(error instanceof Error ? error : new Error('Google sign-in failed.'));
         }
       },
-      error_callback: () => reject(new Error('Google sign-in was cancelled or failed.')),
+      error_callback: (error) => {
+        if (error.type === 'popup_closed') {
+          reject(new Error('The Google sign-in window was closed before sign-in completed.'));
+        } else if (error.type === 'popup_failed_to_open') {
+          reject(new Error('Google could not open its sign-in window. Allow popups for this site and try again.'));
+        } else {
+          reject(new Error(`Google sign-in failed (${error.type || 'unknown error'}).`));
+        }
+      },
     });
     client.requestAccessToken();
   });
 }
 
 function loadGoogleIdentityServices() {
-  return new Promise((resolve, reject) => {
-    if (document.querySelector('script[data-google-identity-services]')) {
-      const existing = document.querySelector('script[data-google-identity-services]');
-      existing.addEventListener('load', resolve, { once: true });
-      existing.addEventListener('error', () => reject(new Error('Could not load Google sign-in.')), { once: true });
-      return;
-    }
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  if (googleIdentityServicesPromise) return googleIdentityServicesPromise;
+
+  googleIdentityServicesPromise = new Promise((resolve, reject) => {
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
     script.defer = true;
     script.dataset.googleIdentityServices = 'true';
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Could not load Google sign-in.'));
+    script.onload = () => {
+      if (window.google?.accounts?.oauth2) resolve();
+      else reject(new Error('Google sign-in SDK loaded without its OAuth API.'));
+    };
+    script.onerror = () => reject(new Error('Could not load Google sign-in. Check your internet connection and try again.'));
     document.head.appendChild(script);
+  }).catch((error) => {
+    googleIdentityServicesPromise = undefined;
+    throw error;
   });
+
+  return googleIdentityServicesPromise;
 }
 
 export async function requestPasswordReset() {

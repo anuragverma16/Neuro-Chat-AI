@@ -101,12 +101,18 @@ src/
 ### Google sign-in
 
 Create an OAuth 2.0 Web application client in Google Cloud Console, add `http://localhost:5173` and
-your deployed origin to Authorized JavaScript origins, then add it to `.env.local`:
+your deployed origin to Authorized JavaScript origins, then add its client ID to `.env.local`:
 
 ```text
 VITE_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 ```
 
-Restart Vite after changing `.env.local`. Google sign-in returns the authenticated Google profile in
-this frontend-only demo. For a production app, verify the access token or ID token on your backend and
-issue your own session JWT.
+If only your Google account can sign in, check the OAuth consent screen's audience and publishing
+status in Google Cloud Console. While the app is in Testing, only accounts listed as test users can
+sign in; add the other accounts there or publish the app for the intended audience. Also make sure
+each environment's exact origin is listed under Authorized JavaScript origins.
+
+Restart Vite after changing `.env.local`. Never put an OAuth client secret in frontend code or a
+`VITE_` variable; browser apps use the client ID, not the secret. Google sign-in returns the
+authenticated Google profile in this frontend-only demo. For a production app, verify the access
+token or ID token on your backend and issue your own session JWT.
